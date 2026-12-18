@@ -1,7 +1,71 @@
-const V='krebis-v1.5.20';
-const CORE=['./','./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png','./icon-maskable-512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>null)))).then(()=>self.skipWaiting())));
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
- if(r.mode==='navigate'){e.respondWith(fetch(r).then(res=>{const cp=res.clone();caches.open(V).then(c=>c.put('./index.html',cp));return res}).catch(()=>caches.match('./index.html').then(m=>m||caches.match('./'))));return}
- e.respondWith(caches.match(r).then(hit=>{const net=fetch(r).then(res=>{if(res.ok){const cp=res.clone();caches.open(V).then(c=>c.put(r,cp))}return res}).catch(()=>hit);return hit||net}))});
+/* კრების აღრიცხვა — PWA cache v2.0.7 */
+const CACHE_VERSION = 'krebis-v2.0.7';
+const CACHE_PREFIX = 'krebis-';
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_VERSION);
+    // Fail installation if a required app asset is missing; never silently
+    // activate an incomplete offline package.
+    await cache.addAll(CORE_ASSETS);
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys
+      .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_VERSION)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // HTML navigations: prefer the network for updates, then fall back offline.
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response && response.ok) {
+          const cache = await caches.open(CACHE_VERSION);
+          await cache.put('./index.html', response.clone());
+        }
+        return response;
+      } catch (_) {
+        const cached = await caches.match(request) || await caches.match('./index.html') || await caches.match('./');
+        return cached || Response.error();
+      }
+    })());
+    return;
+  }
+
+  // Same-origin app assets: return cached data immediately; refresh cache
+  // from the network when possible.
+  event.respondWith((async () => {
+    const cached = await caches.match(request);
+    const network = fetch(request).then(async response => {
+      if (response && response.ok && response.type === 'basic') {
+        const cache = await caches.open(CACHE_VERSION);
+        await cache.put(request, response.clone());
+      }
+      return response;
+    }).catch(() => cached);
+    return cached || await network || Response.error();
+  })());
+});
