@@ -2677,14 +2677,15 @@ function downloadJson(data,filename){let a=document.createElement('a'),u=URL.cre
 @media(max-width:520px){#pwaUpdateNotice{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));align-items:stretch;flex-direction:column;gap:10px;padding:13px}#pwaUpdateNotice .pwa-update-actions{width:100%}#pwaUpdateNotice button{flex:1}}
 </style>
 <script>
-/* PWA registration and user-controlled update flow. */
+/* PWA registration and user-controlled update flow — v2.0.9. */
 (()=>{
  if(!('serviceWorker' in navigator)) return;
  const swUrl=new URL('./sw.js',document.baseURI);
  if(swUrl.origin!==location.origin) return;
- let registration=null, banner=null, refreshing=false;
+ let registration=null, banner=null, refreshAfterActivation=false, updateCheckBusy=false;
  const showUpdate=()=>{
-  if(!registration||!registration.waiting||!navigator.serviceWorker.controller||banner) return;
+  // A waiting worker is an update only when an older worker is already active.
+  if(!registration || !registration.waiting || !registration.active || banner) return;
   banner=document.createElement('div');
   banner.id='pwaUpdateNotice';
   banner.setAttribute('role','status');
@@ -2693,30 +2694,48 @@ function downloadJson(data,filename){let a=document.createElement('a'),u=URL.cre
   document.body.appendChild(banner);
   banner.querySelector('[data-pwa-update-later]').addEventListener('click',()=>{banner.remove();banner=null});
   banner.querySelector('[data-pwa-update-now]').addEventListener('click',()=>{
-   const waiting=registration&&registration.waiting;
-   if(waiting) waiting.postMessage({type:'SKIP_WAITING'});
+   const waiting=registration && registration.waiting;
+   if(!waiting) return;
+   refreshAfterActivation=true;
+   waiting.postMessage({type:'SKIP_WAITING'});
   });
  };
- const checkForUpdate=()=>{if(registration&&navigator.onLine)registration.update().catch(err=>console.warn('PWA update check failed:',err))};
+ const checkForUpdate=async()=>{
+  if(!registration || !navigator.onLine || updateCheckBusy) return;
+  updateCheckBusy=true;
+  try{ await registration.update(); }
+  catch(err){ console.warn('PWA update check failed:',err); }
+  finally{ updateCheckBusy=false; }
+  if(registration.waiting) showUpdate();
+ };
  navigator.serviceWorker.addEventListener('controllerchange',()=>{
-  if(refreshing)return;refreshing=true;window.location.reload();
+  if(!refreshAfterActivation) return;
+  refreshAfterActivation=false;
+  window.location.reload();
  });
+ const watchRegistration=reg=>{
+  registration=reg;
+  if(reg.waiting) showUpdate();
+  reg.addEventListener('updatefound',()=>{
+   const installing=reg.installing;
+   if(!installing) return;
+   installing.addEventListener('statechange',()=>{
+    if(installing.state==='installed' && reg.waiting) showUpdate();
+   });
+  });
+  checkForUpdate();
+  window.addEventListener('online',checkForUpdate);
+  window.addEventListener('focus',checkForUpdate);
+  window.addEventListener('pageshow',checkForUpdate);
+  document.addEventListener('visibilitychange',()=>{
+   if(document.visibilityState==='visible') checkForUpdate();
+  });
+  // Periodic checks while the app remains open; browsers may throttle background timers.
+  window.setInterval(checkForUpdate,30*60*1000);
+ };
  window.addEventListener('load',()=>{
   navigator.serviceWorker.register(swUrl.href,{scope:new URL('./',document.baseURI).pathname})
-   .then(reg=>{
-    registration=reg;
-    if(reg.waiting)showUpdate();
-    reg.addEventListener('updatefound',()=>{
-     const installing=reg.installing;if(!installing)return;
-     installing.addEventListener('statechange',()=>{
-      if(installing.state==='installed'&&navigator.serviceWorker.controller)showUpdate();
-     });
-    });
-    checkForUpdate();
-    window.addEventListener('online',checkForUpdate);
-    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForUpdate()});
-    window.setInterval(checkForUpdate,6*60*60*1000);
-   })
+   .then(watchRegistration)
    .catch(err=>console.warn('PWA service worker registration failed:',err));
  });
 })();

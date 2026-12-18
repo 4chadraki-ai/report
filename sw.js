@@ -1,5 +1,5 @@
-/* კრების აღრიცხვა — PWA cache v2.0.8 */
-const CACHE_VERSION = 'krebis-v2.0.8';
+/* კრების აღრიცხვა — PWA cache v2.0.9 */
+const CACHE_VERSION = 'krebis-v2.0.9';
 const CACHE_PREFIX = 'krebis-';
 const CORE_ASSETS = [
   './',
@@ -13,8 +13,8 @@ const CORE_ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    // Do not activate over the running app until the user accepts the update.
     await cache.addAll(CORE_ASSETS);
+    // Deliberately do not skipWaiting here: the user controls activation.
   })());
 });
 
@@ -35,11 +35,9 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // HTML navigations: prefer the network for updates, then fall back offline.
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
@@ -57,7 +55,6 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Same-origin app assets: return cached data immediately; refresh cache when online.
   event.respondWith((async () => {
     const cached = await caches.match(request);
     const network = fetch(request).then(async response => {
