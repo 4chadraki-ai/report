@@ -1,5 +1,5 @@
-/* კრების აღრიცხვა — PWA cache v2.0.7 */
-const CACHE_VERSION = 'krebis-v2.0.7';
+/* კრების აღრიცხვა — PWA cache v2.0.8 */
+const CACHE_VERSION = 'krebis-v2.0.8';
 const CACHE_PREFIX = 'krebis-';
 const CORE_ASSETS = [
   './',
@@ -13,11 +13,13 @@ const CORE_ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    // Fail installation if a required app asset is missing; never silently
-    // activate an incomplete offline package.
+    // Do not activate over the running app until the user accepts the update.
     await cache.addAll(CORE_ASSETS);
-    await self.skipWaiting();
   })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {
@@ -55,8 +57,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Same-origin app assets: return cached data immediately; refresh cache
-  // from the network when possible.
+  // Same-origin app assets: return cached data immediately; refresh cache when online.
   event.respondWith((async () => {
     const cached = await caches.match(request);
     const network = fetch(request).then(async response => {

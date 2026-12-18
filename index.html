@@ -2665,14 +2665,58 @@ function downloadJson(data,filename){let a=document.createElement('a'),u=URL.cre
  if(document.fonts&&document.fonts.ready)document.fonts.ready.then(set);
 })();
 </script>
+
+<style id="pwa-update-notice-v208">
+#pwaUpdateNotice{position:fixed;z-index:100000;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:680px;margin:0 auto;padding:14px 16px;border:1px solid #c7d2fe;border-radius:16px;background:#fff;color:#1e293b;box-shadow:0 12px 36px #0f172a30;font-family:inherit}
+#pwaUpdateNotice .pwa-update-copy{display:flex;flex-direction:column;gap:4px;min-width:0}
+#pwaUpdateNotice .pwa-update-copy strong{font-size:14px;font-weight:850}
+#pwaUpdateNotice .pwa-update-copy span{font-size:12px;color:#64748b}
+#pwaUpdateNotice .pwa-update-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+#pwaUpdateNotice button{min-height:38px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#334155;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer}
+#pwaUpdateNotice [data-pwa-update-now]{border-color:#4338ca;background:#4338ca;color:#fff}
+@media(max-width:520px){#pwaUpdateNotice{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));align-items:stretch;flex-direction:column;gap:10px;padding:13px}#pwaUpdateNotice .pwa-update-actions{width:100%}#pwaUpdateNotice button{flex:1}}
+</style>
 <script>
-/* PWA registration: same-origin, current GitHub Pages repository path only. */
+/* PWA registration and user-controlled update flow. */
 (()=>{
  if(!('serviceWorker' in navigator)) return;
  const swUrl=new URL('./sw.js',document.baseURI);
  if(swUrl.origin!==location.origin) return;
+ let registration=null, banner=null, refreshing=false;
+ const showUpdate=()=>{
+  if(!registration||!registration.waiting||!navigator.serviceWorker.controller||banner) return;
+  banner=document.createElement('div');
+  banner.id='pwaUpdateNotice';
+  banner.setAttribute('role','status');
+  banner.setAttribute('aria-live','polite');
+  banner.innerHTML='<div class="pwa-update-copy"><strong>განახლება ხელმისაწვდომია</strong><span>ახალი ვერსია მზად არის დასაყენებლად.</span></div><div class="pwa-update-actions"><button type="button" data-pwa-update-later>მოგვიანებით</button><button type="button" data-pwa-update-now>ახლა განახლება</button></div>';
+  document.body.appendChild(banner);
+  banner.querySelector('[data-pwa-update-later]').addEventListener('click',()=>{banner.remove();banner=null});
+  banner.querySelector('[data-pwa-update-now]').addEventListener('click',()=>{
+   const waiting=registration&&registration.waiting;
+   if(waiting) waiting.postMessage({type:'SKIP_WAITING'});
+  });
+ };
+ const checkForUpdate=()=>{if(registration&&navigator.onLine)registration.update().catch(err=>console.warn('PWA update check failed:',err))};
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(refreshing)return;refreshing=true;window.location.reload();
+ });
  window.addEventListener('load',()=>{
   navigator.serviceWorker.register(swUrl.href,{scope:new URL('./',document.baseURI).pathname})
+   .then(reg=>{
+    registration=reg;
+    if(reg.waiting)showUpdate();
+    reg.addEventListener('updatefound',()=>{
+     const installing=reg.installing;if(!installing)return;
+     installing.addEventListener('statechange',()=>{
+      if(installing.state==='installed'&&navigator.serviceWorker.controller)showUpdate();
+     });
+    });
+    checkForUpdate();
+    window.addEventListener('online',checkForUpdate);
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForUpdate()});
+    window.setInterval(checkForUpdate,6*60*60*1000);
+   })
    .catch(err=>console.warn('PWA service worker registration failed:',err));
  });
 })();
